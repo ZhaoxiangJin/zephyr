@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+#
+# Pulls the device-PM test harness into the workspace so twister can see its
+# snippets and its tests. Throwaway: this file exists only to let a Dapeng
+# zephyr job build the harness, and must not reach any review branch.
+
+manifest:
+  projects:
+    - name: zephyr-device-pm-test
+      url: https://github.com/ZhaoxiangJin/zephyr-device-pm-test
+      revision: 409a70a2815d233f6c1d43a84a2b71411007b02b
+      path: zephyr-device-pm-test
