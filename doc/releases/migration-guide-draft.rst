@@ -859,6 +859,20 @@ W1
   should update their ``include:`` statements accordingly; the old files are kept as thin
   includes of the new ones for compatibility.
 
+Watchdog
+========
+
+* On MCXN/MCXA, the NXP WWDT driver (:dtcompatible:`nxp,lpc-wwdt`) now manages its
+  register-access clock through device PM without restarting or feeding a running watchdog.
+  Setup requires an ACTIVE device. With runtime PM enabled, hold a runtime reference from
+  before setup until successful disable. Running-device suspend returns ``-ENOTSUP``;
+  do not make a final asynchronous runtime put while the watchdog runs.
+
+  A running watchdog blocks Deep Sleep, Power Down and Deep Power Down by default.
+  Successful disable releases these constraints. Relax ``zephyr,disabling-power-states``
+  only after verifying the required low-power clocks. PM transitions preserve the existing
+  MCXN/MCXA restriction against restarting a successfully disabled instance.
+
 Wi-Fi
 =====
 
