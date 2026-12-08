@@ -74,10 +74,12 @@ static int mcux_wwdt_get_divider(const struct device *dev, clock_div_name_t *div
 }
 #endif
 
-static int mcux_wwdt_halt_clock(const struct device *dev)
+static int mcux_wwdt_set_clock_halted(const struct device *dev, bool halted)
 {
 #if MCUX_WWDT_HAS_CLOCK_HALT
+	const struct mcux_wwdt_config *config = dev->config;
 	clock_div_name_t divider;
+	uint32_t expected = halted ? 0U : config->clk_divider;
 	int ret = mcux_wwdt_get_divider(dev, &divider);
 
 	if (ret != 0) {
@@ -85,14 +87,19 @@ static int mcux_wwdt_halt_clock(const struct device *dev)
 	}
 
 #if defined(CONFIG_SOC_FAMILY_MCXA)
-	CLOCK_HaltClockDiv(divider);
-	return CLOCK_GetClockDiv(divider) == 0U ? 0 : -EIO;
+	if (halted) {
+		CLOCK_HaltClockDiv(divider);
+	} else {
+		CLOCK_SetClockDiv(divider, expected);
+	}
+	return CLOCK_GetClockDiv(divider) == expected ? 0 : -EIO;
 #else
-	CLOCK_SetClkDiv(divider, 0U);
-	return CLOCK_GetClkDiv(divider) == 0U ? 0 : -EIO;
+	CLOCK_SetClkDiv(divider, expected);
+	return CLOCK_GetClkDiv(divider) == expected ? 0 : -EIO;
 #endif
 #else
 	ARG_UNUSED(dev);
+	ARG_UNUSED(halted);
 	return -ENOTSUP;
 #endif
 }
@@ -193,7 +200,7 @@ static int mcux_wwdt_disable(const struct device *dev)
 		bool irq_enabled = irq_is_enabled(config->irq) != 0;
 
 		irq_disable(config->irq);
-		int ret = mcux_wwdt_halt_clock(dev);
+		int ret = mcux_wwdt_set_clock_halted(dev, true);
 
 		if (ret != 0) {
 			if (irq_enabled) {
