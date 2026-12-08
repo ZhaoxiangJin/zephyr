@@ -17,6 +17,7 @@
 #include <zephyr/sys/clock.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/policy.h>
 #include <fsl_wwdt.h>
 #include <fsl_clock.h>
 
@@ -221,6 +222,7 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 			err = mcux_wwdt_runtime_release(dev);
 			return err != 0 ? err : ret;
 		}
+		pm_policy_device_power_lock_get(dev);
 	}
 
 	WWDT_Init(base, &data->wwdt_config);
@@ -270,6 +272,9 @@ static int mcux_wwdt_disable(const struct device *dev)
 	data->callback = NULL;
 	data->active_before_sleep = false;
 	data->started = false;
+	if (MCUX_WWDT_HAS_CLOCK_HALT) {
+		pm_policy_device_power_lock_put(dev);
+	}
 	LOG_DBG("Disabled the watchdog");
 
 	if (MCUX_WWDT_HAS_CLOCK_HALT) {
@@ -416,6 +421,8 @@ static void mcux_wwdt_isr(const struct device *dev)
  * The MCXN/MCXA driver holds one runtime reference from setup until successful
  * hardware disable. Feed never drops that reference. A failed runtime release
  * after hardware stop may be retried with disable.
+ *
+ * Keep the system-state constraints until disable, including while paused.
  */
 static int mcux_wwdt_set_active(const struct device *dev, bool active)
 {
