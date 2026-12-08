@@ -352,45 +352,55 @@ static void mcux_wwdt_isr(const struct device *dev)
 	}
 }
 
-/*
- * Power Management:
- * When the system enters sleep mode, this driver maintains awareness
- * of whether the WWDT was active. After wake up, the WDT counter
- * resets to its reload value.
- */
-static int mcux_wwdt_driver_pm_action(const struct device *dev,
-				      enum pm_device_action action)
+static int mcux_wwdt_turn_on(const struct device *dev)
 {
-	const struct mcux_wwdt_config *config = dev->config;
+	/*
+	 * Power Management:
+	 * When the system enters sleep mode, this driver maintains awareness
+	 * of whether the WWDT was active. After wake up, the WDT counter
+	 * resets to its reload value.
+	 */
 	struct mcux_wwdt_data *data = dev->data;
 	int err = 0;
 
+	if (data->active_before_sleep) {
+		err = mcux_wwdt_setup(dev, 0);
+		data->active_before_sleep = false;
+	}
+	return err;
+}
+
+static int mcux_wwdt_turn_off(const struct device *dev)
+{
+	const struct mcux_wwdt_config *config = dev->config;
+	struct mcux_wwdt_data *data = dev->data;
+
+	data->started = false;
+	if (MCUX_WWDT_HAS_CLOCK_HALT && data->disabled) {
+		data->active_before_sleep = false;
+		return 0;
+	}
+	if (config->base->MOD & WWDT_MOD_WDEN_MASK) {
+		data->active_before_sleep = true;
+	}
+	return 0;
+}
+
+static int mcux_wwdt_driver_pm_action(const struct device *dev,
+				      enum pm_device_action action)
+{
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
-		break;
-	case PM_DEVICE_ACTION_TURN_ON:
-		if (data->active_before_sleep) {
-			err = mcux_wwdt_setup(dev, 0);
-			data->active_before_sleep = false;
-		}
-		break;
 	case PM_DEVICE_ACTION_SUSPEND:
 		break;
+	case PM_DEVICE_ACTION_TURN_ON:
+		return mcux_wwdt_turn_on(dev);
 	case PM_DEVICE_ACTION_TURN_OFF:
-		data->started = false;
-		if (MCUX_WWDT_HAS_CLOCK_HALT && data->disabled) {
-			data->active_before_sleep = false;
-			break;
-		}
-		if (config->base->MOD & WWDT_MOD_WDEN_MASK) {
-			data->active_before_sleep = true;
-		}
-		break;
+		return mcux_wwdt_turn_off(dev);
 	default:
-		err = -ENOTSUP;
+		return -ENOTSUP;
 	}
-
-	return err;
+	return 0;
 }
 
 static int mcux_wwdt_init(const struct device *dev)
