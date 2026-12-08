@@ -423,6 +423,9 @@ static void mcux_wwdt_isr(const struct device *dev)
  * after hardware stop may be retried with disable.
  *
  * Keep the system-state constraints until disable, including while paused.
+ *
+ * With PAUSE_ON_SUSPEND, SUSPEND halts an installed session and RESUME continues
+ * its retained countdown without feeding.
  */
 static int mcux_wwdt_set_active(const struct device *dev, bool active)
 {
@@ -490,6 +493,10 @@ static int mcux_wwdt_suspend(const struct device *dev)
 	if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {
 		bool irq_enabled;
 
+		if (data->started &&
+		    !IS_ENABLED(CONFIG_WDT_MCUX_WWDT_PAUSE_ON_SUSPEND)) {
+			return -ENOTSUP;
+		}
 		irq_enabled = irq_is_enabled(config->irq) != 0;
 		irq_disable(config->irq);
 		if (data->started) {

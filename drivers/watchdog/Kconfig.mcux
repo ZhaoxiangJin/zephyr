@@ -29,6 +29,25 @@ config WDT_MCUX_WWDT
 
 if WDT_MCUX_WWDT
 
+config WDT_MCUX_WWDT_PAUSE_ON_SUSPEND
+	bool "Pause MCX WWDT during device suspend"
+	depends on PM_DEVICE && (SOC_FAMILY_MCXN || SOC_FAMILY_MCXA)
+	default y
+	help
+	  Halt the functional-clock divider during device suspend and continue
+	  the retained countdown on resume, without initialization or feeding.
+	  Time spent suspended does not count towards the watchdog timeout.
+
+	  Disable this option for continuous supervision. A started watchdog
+	  rejects explicit and runtime suspend until successful disable.
+	  The driver owns the started session's runtime
+	  reference; balanced extra consumer references do not suspend it.
+
+	  This policy applies to all MCXN/MCXA WWDT instances. It does not
+	  change watchdog setup options or permit loss of register state.
+	  A runtime-enabled device is skipped by the system-managed sweep;
+	  this option does not pause it automatically when the CPU sleeps.
+
 config WDT_MCUX_WWDT_WARNING_INTERRUPT_CFG
 	int "WWDT timeout warning interrupt configuration"
 	range 0 1023
