@@ -859,6 +859,40 @@ W1
   should update their ``include:`` statements accordingly; the old files are kept as thin
   includes of the new ones for compatibility.
 
+Watchdog
+========
+
+* On MCXN/MCXA, the NXP WWDT driver (:dtcompatible:`nxp,lpc-wwdt`) pauses an installed
+  watchdog session during device suspend by halting its functional-clock divider.
+  Resume continues the retained countdown without initialization or feeding.
+  Time spent suspended does not count towards the watchdog timeout.
+  With runtime PM enabled, setup resumes the device and the driver retains one runtime
+  reference throughout the started session. Feed does not release it. Successful hardware
+  disable releases the driver's reference; setup failures before hardware start roll it back.
+  Applications may hold additional balanced references but must not put the driver's reference.
+  Without runtime PM enabled on the instance, setup still requires an ACTIVE device.
+  The system-managed sweep skips runtime-enabled instances, so ordinary CPU Sleep alone
+  does not invoke their device suspend or pause their countdown.
+
+  :kconfig:option:`CONFIG_WDT_MCUX_WWDT_PAUSE_ON_SUSPEND` defaults to enabled and
+  selects this behavior for all MCXN/MCXA WWDT instances. Disable it for continuous
+  supervision: a started instance marks the device busy, so the system-managed sweep
+  skips it, and explicit or runtime suspend returns ``-ENOTSUP`` without stopping
+  counting. Successful disable releases the driver's busy mark. A busy flag is separate
+  from the runtime reference and may also prevent system sleep under
+  :kconfig:option:`CONFIG_PM_NEED_ALL_DEVICES_IDLE`.
+
+  If hardware disable succeeds but releasing its runtime reference fails, the API reports
+  that failure while keeping the watchdog stopped. Retry disable to release the pending
+  reference; it does not restart or uninstall the timeout a second time.
+
+  A running watchdog blocks Deep Sleep, Power Down and Deep Power Down by default.
+  These constraints remain held while the session is paused: suspend does not authorize
+  a power-domain cycle or loss of the remaining countdown. Successful disable releases them.
+  Relax ``zephyr,disabling-power-states``
+  only after verifying the required low-power clocks. PM transitions preserve the existing
+  MCXN/MCXA restriction against restarting a successfully disabled instance.
+
 Wi-Fi
 =====
 
