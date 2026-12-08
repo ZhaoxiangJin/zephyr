@@ -372,6 +372,53 @@ static void mcux_wwdt_isr(const struct device *dev)
 	}
 }
 
+static int mcux_wwdt_set_active(const struct device *dev, bool active)
+{
+	const struct mcux_wwdt_config *config = dev->config;
+	struct mcux_wwdt_data *data = dev->data;
+	WWDT_Type *base = config->base;
+	uint32_t clock_freq;
+	int err = 0;
+	int ret = clock_control_on(config->clock_dev, config->clock_subsys);
+
+	if (ret != 0) {
+		LOG_ERR("Failed to enable watchdog access clock: %d", ret);
+		return ret;
+	}
+	if (data->disabled) {
+		if ((base->MOD & WWDT_MOD_WDEN_MASK) != 0U) {
+			ret = mcux_wwdt_set_clock_halted(dev, true);
+		}
+	} else if (data->started != ((base->MOD & WWDT_MOD_WDEN_MASK) != 0U)) {
+		LOG_ERR("Watchdog state was lost during power transition");
+		ret = -EIO;
+	} else if (!data->started) {
+		ret = mcux_wwdt_get_clock_frequency(dev, &clock_freq);
+		if (ret == 0) {
+			WWDT_ClearStatusFlags(base, WWDT_GetStatusFlags(base));
+			k_irq_clear_pending(config->irq);
+		}
+	}
+	if (ret == 0 && active && !data->disabled) {
+		irq_enable(config->irq);
+	} else {
+		irq_disable(config->irq);
+	}
+	if (ret != 0) {
+		LOG_ERR("Failed to restore watchdog power state: %d", ret);
+	}
+	if (ret != 0 || !active) {
+		err = clock_control_off(config->clock_dev, config->clock_subsys);
+		if (err != 0) {
+			LOG_ERR("Failed to release watchdog access clock: %d", err);
+			if (ret == 0) {
+				ret = err;
+			}
+		}
+	}
+	return ret;
+}
+
 static int mcux_wwdt_suspend(const struct device *dev)
 {
 	const struct mcux_wwdt_config *config = dev->config;
@@ -400,19 +447,7 @@ static int mcux_wwdt_suspend(const struct device *dev)
 static int mcux_wwdt_resume(const struct device *dev)
 {
 	if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {
-		const struct mcux_wwdt_config *config = dev->config;
-		struct mcux_wwdt_data *data = dev->data;
-		int ret = clock_control_on(config->clock_dev, config->clock_subsys);
-
-		if (ret != 0) {
-			LOG_ERR("Failed to enable watchdog access clock: %d", ret);
-			return ret;
-		}
-		if (!data->disabled) {
-			irq_enable(config->irq);
-		} else {
-			irq_disable(config->irq);
-		}
+		return mcux_wwdt_set_active(dev, true);
 	}
 	return 0;
 }
