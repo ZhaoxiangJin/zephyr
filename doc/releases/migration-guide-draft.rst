@@ -1372,6 +1372,31 @@ W1
   should update their ``include:`` statements accordingly; the old files are kept as thin
   includes of the new ones for compatibility.
 
+Watchdog
+========
+
+* On MCXN/MCXA, the NXP WWDT driver (:dtcompatible:`nxp,lpc-wwdt`) can suspend an idle
+  watchdog by masking its IRQ and gating its register-access clock. Resume restores access
+  without starting the watchdog. A running watchdog rejects device suspend with ``-ENOTSUP``
+  and continues counting. It is marked busy so system-managed device PM skips it.
+  Successful hardware disable clears the driver's busy mark. A busy device may also prevent
+  system sleep under :kconfig:option:`CONFIG_PM_NEED_ALL_DEVICES_IDLE`.
+
+  With runtime PM enabled, setup resumes the device if needed and the driver holds one
+  reference throughout the started session. Feed does not release it. Successful hardware
+  disable releases the driver's reference; setup failures before hardware start roll it back.
+  Applications may hold additional balanced references but must not put the driver's reference.
+  Without runtime PM enabled on the instance, setup still requires an ACTIVE device.
+
+  If hardware disable succeeds but releasing its runtime reference fails, the API reports
+  that failure while keeping the watchdog stopped. Retry disable to release the pending
+  reference. A successfully disabled watchdog cannot be restarted.
+
+  A running watchdog excludes the system power states listed in
+  ``zephyr,disabling-power-states``. The constraints are released only after successful
+  hardware disable. Relax them only after verifying that the watchdog keeps counting in
+  the affected states.
+
 Wi-Fi
 =====
 
