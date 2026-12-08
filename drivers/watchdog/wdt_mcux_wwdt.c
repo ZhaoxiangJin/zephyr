@@ -47,6 +47,7 @@ struct mcux_wwdt_data {
 	bool started;
 	bool disabled;
 	bool irq_was_enabled;
+	bool busy_owned;
 	bool runtime_owned;
 };
 
@@ -223,6 +224,13 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 			return err != 0 ? err : ret;
 		}
 		pm_policy_device_power_lock_get(dev);
+		if (IS_ENABLED(CONFIG_PM_DEVICE) &&
+		    !IS_ENABLED(CONFIG_WDT_MCUX_WWDT_PAUSE_ON_SUSPEND)) {
+			data->busy_owned = !pm_device_is_busy(dev);
+			if (data->busy_owned) {
+				pm_device_busy_set(dev);
+			}
+		}
 	}
 
 	WWDT_Init(base, &data->wwdt_config);
@@ -274,6 +282,10 @@ static int mcux_wwdt_disable(const struct device *dev)
 	data->started = false;
 	if (MCUX_WWDT_HAS_CLOCK_HALT) {
 		pm_policy_device_power_lock_put(dev);
+		if (data->busy_owned) {
+			pm_device_busy_clear(dev);
+			data->busy_owned = false;
+		}
 	}
 	LOG_DBG("Disabled the watchdog");
 
@@ -426,6 +438,9 @@ static void mcux_wwdt_isr(const struct device *dev)
  *
  * With PAUSE_ON_SUSPEND, SUSPEND halts an installed session and RESUME continues
  * its retained countdown without feeding.
+ *
+ * Otherwise the session keeps the device busy and rejects suspend.
+ * Other backends keep their existing power-domain replay.
  */
 static int mcux_wwdt_set_active(const struct device *dev, bool active)
 {

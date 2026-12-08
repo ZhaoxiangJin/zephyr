@@ -48,6 +48,10 @@ config WDT_MCUX_WWDT_PAUSE_ON_SUSPEND
 	  A runtime-enabled device is skipped by the system-managed sweep;
 	  this option does not pause it automatically when the CPU sleeps.
 
+	  Under continuous supervision, a started device is marked busy until
+	  successful disable releases the driver's mark. PM_NEED_ALL_DEVICES_IDLE
+	  can also prevent system sleep while busy.
+
 config WDT_MCUX_WWDT_WARNING_INTERRUPT_CFG
 	int "WWDT timeout warning interrupt configuration"
 	range 0 1023
