@@ -16,6 +16,7 @@
 #include <zephyr/irq.h>
 #include <zephyr/sys/clock.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
 #include <fsl_wwdt.h>
 #include <fsl_clock.h>
 
@@ -45,6 +46,7 @@ struct mcux_wwdt_data {
 	bool started;
 	bool disabled;
 	bool irq_was_enabled;
+	bool runtime_owned;
 };
 
 #if MCUX_WWDT_HAS_CLOCK_HALT
@@ -154,6 +156,24 @@ static inline int mcux_wwdt_get_clock_frequency(const struct device *dev, uint32
 	return 0;
 }
 
+static int mcux_wwdt_runtime_release(const struct device *dev)
+{
+	struct mcux_wwdt_data *data = dev->data;
+	int ret;
+
+	if (!data->runtime_owned) {
+		return 0;
+	}
+
+	ret = pm_device_runtime_put(dev);
+	if (ret != 0) {
+		LOG_ERR("Failed to release watchdog runtime reference: %d", ret);
+		return ret;
+	}
+	data->runtime_owned = false;
+	return 0;
+}
+
 static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
@@ -179,14 +199,27 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 
 	if (MCUX_WWDT_HAS_CLOCK_HALT) {
 		enum pm_device_state state;
-		int ret = pm_device_state_get(dev, &state);
+		int ret;
 
+		if (!data->runtime_owned && pm_device_runtime_is_enabled(dev)) {
+			ret = pm_device_runtime_get(dev);
+			if (ret != 0) {
+				LOG_ERR("Failed to resume watchdog: %d", ret);
+				return ret;
+			}
+			data->runtime_owned = true;
+		}
+
+		ret = pm_device_state_get(dev, &state);
 		if (ret == 0 && state != PM_DEVICE_STATE_ACTIVE) {
 			ret = -EBUSY;
 		}
 		if (ret != 0) {
+			int err;
+
 			LOG_ERR("Cannot set up watchdog in its power state: %d", ret);
-			return ret;
+			err = mcux_wwdt_runtime_release(dev);
+			return err != 0 ? err : ret;
 		}
 	}
 
@@ -205,6 +238,9 @@ static int mcux_wwdt_disable(const struct device *dev)
 	WWDT_Type *base = config->base;
 
 	if (!data->started) {
+		if (MCUX_WWDT_HAS_CLOCK_HALT && data->disabled && data->runtime_owned) {
+			return mcux_wwdt_runtime_release(dev);
+		}
 		LOG_ERR("Cannot disable watchdog: not started");
 		return -EFAULT;
 	}
@@ -236,6 +272,9 @@ static int mcux_wwdt_disable(const struct device *dev)
 	data->started = false;
 	LOG_DBG("Disabled the watchdog");
 
+	if (MCUX_WWDT_HAS_CLOCK_HALT) {
+		return mcux_wwdt_runtime_release(dev);
+	}
 	return 0;
 }
 
@@ -373,6 +412,11 @@ static void mcux_wwdt_isr(const struct device *dev)
 	}
 }
 
+/*
+ * The MCXN/MCXA driver holds one runtime reference from setup until successful
+ * hardware disable. Feed never drops that reference. A failed runtime release
+ * after hardware stop may be retried with disable.
+ */
 static int mcux_wwdt_set_active(const struct device *dev, bool active)
 {
 	const struct mcux_wwdt_config *config = dev->config;
