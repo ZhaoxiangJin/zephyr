@@ -352,6 +352,18 @@ static void mcux_wwdt_isr(const struct device *dev)
 	}
 }
 
+static int mcux_wwdt_suspend(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+	return 0;
+}
+
+static int mcux_wwdt_resume(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+	return 0;
+}
+
 static int mcux_wwdt_turn_on(const struct device *dev)
 {
 	/*
@@ -391,8 +403,9 @@ static int mcux_wwdt_driver_pm_action(const struct device *dev,
 {
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
+		return mcux_wwdt_resume(dev);
 	case PM_DEVICE_ACTION_SUSPEND:
-		break;
+		return mcux_wwdt_suspend(dev);
 	case PM_DEVICE_ACTION_TURN_ON:
 		return mcux_wwdt_turn_on(dev);
 	case PM_DEVICE_ACTION_TURN_OFF:
@@ -400,7 +413,6 @@ static int mcux_wwdt_driver_pm_action(const struct device *dev,
 	default:
 		return -ENOTSUP;
 	}
-	return 0;
 }
 
 static int mcux_wwdt_init(const struct device *dev)
