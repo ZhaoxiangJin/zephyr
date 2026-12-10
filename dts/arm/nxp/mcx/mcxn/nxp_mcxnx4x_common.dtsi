@@ -97,19 +97,28 @@
 		};
 	};
 
-	/*
-	 * Deep Power Down gates the entire CORE power domain (CPU, NVIC, and all
-	 * APB/AHB peripheral register blocks), so every peripheral inside it
-	 * comes back from reset. This domain hands the affected drivers a
-	 * TURN_OFF before the transition and a TURN_ON after it, which is what
-	 * lets them reconfigure their hardware on resume. It follows
-	 * &deeppowerdown, so it stays inert until the application enables that
-	 * state.
-	 */
-	core_domain: core-domain {
+	/* See the reference manual's power domain assignments for modules. */
+	core_main_domain: core-main-domain {
 		compatible = "power-domain-soc-state-change";
 		#power-domain-cells = <0>;
 		onoff-power-states = <&deeppowerdown>;
+	};
+
+	core_wake_domain: core-wake-domain {
+		compatible = "power-domain-soc-state-change";
+		#power-domain-cells = <0>;
+		onoff-power-states = <&deeppowerdown>;
+	};
+
+	/* SYSTEM and VBAT are not power-gated by Deep Power Down. */
+	system_domain: system-domain {
+		compatible = "power-domain-soc-state-change";
+		#power-domain-cells = <0>;
+	};
+
+	vbat_domain: vbat-domain {
+		compatible = "power-domain-soc-state-change";
+		#power-domain-cells = <0>;
 	};
 
 	/* Dummy pinctrl node, filled with pin mux options at board level */
@@ -176,7 +185,7 @@
 		mode = <0>;
 		input = <0>;
 		prescale = <0>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_wake_domain>;
 		zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 		status = "disabled";
 	};
@@ -190,7 +199,7 @@
 		mode = <0>;
 		input = <0>;
 		prescale = <0>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 		zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 		status = "disabled";
 	};
@@ -204,7 +213,7 @@
 		mode = <0>;
 		input = <0>;
 		prescale = <0>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 		zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 		status = "disabled";
 	};
@@ -218,7 +227,7 @@
 		mode = <0>;
 		input = <0>;
 		prescale = <0>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 		zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 		status = "disabled";
 	};
@@ -232,7 +241,7 @@
 		mode = <0>;
 		input = <0>;
 		prescale = <0>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 		zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 		status = "disabled";
 	};
@@ -246,7 +255,7 @@
 		 * FREQME is inactive in Deep Sleep and Power Down. Deep Power Down
 		 * removes power from FREQME and its INPUTMUX routes.
 		 */
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 		zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 		status = "disabled";
 
@@ -327,7 +336,7 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 		#power-domain-cells = <0>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 
 		mrt0_channel0: mrt0_channel@0 {
 			compatible = "nxp,mrt-channel";
@@ -366,7 +375,7 @@
 		compatible = "nxp,lpc-wwdt";
 		reg = <0x16000 0x1000>;
 		clocks = <&syscon MCUX_WWDT0_CLK>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_wake_domain>;
 		interrupts = <152 0>;
 		clk-divider = <1>;
 		/*
@@ -428,7 +437,7 @@
 		compatible = "nxp,port-pinmux";
 		reg = <0x42000 0x1000>;
 		clocks = <&syscon MCUX_PORT5_CLK>;
-		power-domains = <&core_domain>;
+		power-domains = <&vbat_domain>;
 	};
 
 	spc: system-modules@45000 {
@@ -642,7 +651,7 @@
 		clocks = <&syscon MCUX_SCTIMER_CLK>;
 		prescaler = <1>;
 		#pwm-cells = <3>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 		zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 		status = "disabled";
 	};
@@ -1400,7 +1409,7 @@
 		offset-value-b = <0>;
 		#io-channel-cells = <1>;
 		clocks = <&syscon MCUX_LPADC1_CLK>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 		nxp,references = <&vref 1800>;
 		/* In deep sleep mode, the hardware allows the converter to keep
 		 * running there (CTRL[DOZEN] = 0, bus clock gated, hardware trigger
@@ -1424,7 +1433,7 @@
 		offset-value-b = <0>;
 		#io-channel-cells = <1>;
 		clocks = <&syscon MCUX_LPADC2_CLK>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 		zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 		status = "disabled";
 	};
@@ -1435,10 +1444,8 @@
 		interrupts = <106 0>;
 		voltage-reference = <0>;
 		#io-channel-cells = <1>;
-		/* Deep Power Down gates the CORE domain, so the register block
-		 * comes back from reset.
-		 */
-		power-domains = <&core_domain>;
+		/* The digital register block is in CORE_MAIN. */
+		power-domains = <&core_main_domain>;
 		/* The analog output does not survive any of these states. */
 		zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 		status = "disabled";
@@ -1450,7 +1457,7 @@
 		regulator-name = "mcxn54x-vref";
 		regulator-min-microvolt = <1000000>;
 		regulator-max-microvolt = <2100000>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 		#nxp,reference-cells = <1>;
 		nxp,current-compensation-en;
 		nxp,internal-voltage-regulator-en;
@@ -1464,35 +1471,35 @@
 		compatible = "nxp,port-pinmux";
 		reg = <0x116000 0x1000>;
 		clocks = <&syscon MCUX_PORT0_CLK>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_wake_domain>;
 	};
 
 	portb: pinmux@117000 {
 		compatible = "nxp,port-pinmux";
 		reg = <0x117000 0x1000>;
 		clocks = <&syscon MCUX_PORT1_CLK>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 	};
 
 	portc: pinmux@118000 {
 		compatible = "nxp,port-pinmux";
 		reg = <0x118000 0x1000>;
 		clocks = <&syscon MCUX_PORT2_CLK>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 	};
 
 	portd: pinmux@119000 {
 		compatible = "nxp,port-pinmux";
 		reg = <0x119000 0x1000>;
 		clocks = <&syscon MCUX_PORT3_CLK>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 	};
 
 	porte: pinmux@11a000 {
 		compatible = "nxp,port-pinmux";
 		reg = <0x11a000 0x1000>;
 		clocks = <&syscon MCUX_PORT4_CLK>;
-		power-domains = <&core_domain>;
+		power-domains = <&core_main_domain>;
 	};
 
 	enet: ethernet@40100000 {

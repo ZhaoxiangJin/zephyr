@@ -135,6 +135,13 @@ Flexcomm 4 is configured as UART for the console.
 
 CPU1 does not support independent system power management.
 
+The SoC Devicetree describes separate ``CORE_MAIN``, ``CORE_WAKE``, ``SYSTEM``,
+and ``VBAT`` peripheral power domains. In Deep Power Down, the two CORE
+domains lose register context: CTIMER0 and PORT0 are in ``CORE_WAKE``;
+CTIMER1 through CTIMER4 and PORT1 through PORT4 are in ``CORE_MAIN``.
+Neither ``SYSTEM`` nor ``VBAT`` is power-gated in this state. LPTMR0 and
+WUU belong to ``SYSTEM``; PORT5 remains in ``VBAT``.
+
 The ``wakeup-button`` alias selects SW2 on P0_23, routed to WUU external pin 5
 with a falling-edge interrupt.
 
