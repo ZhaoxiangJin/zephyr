@@ -147,10 +147,12 @@ struct mcux_lpuart_data {
 	bool pm_state_lock_on;
 	bool tx_int_stream_on;
 #endif /* CONFIG_PM */
+#ifdef CONFIG_PM_DEVICE
 	/* Interrupts enabled before suspend, restored on resume (the peripheral
 	 * may lose all state if its power domain is collapsed in low power).
 	 */
 	uint32_t pm_saved_int;
+#endif
 #if LPUART_ASYNC_ENABLE
 	struct mcux_lpuart_async_data async;
 #endif
@@ -1790,12 +1792,17 @@ static int mcux_lpuart_pm_turn_on(const struct device *dev)
 
 static int mcux_lpuart_pm_resume(const struct device *dev)
 {
+#ifdef CONFIG_PM_DEVICE
 	struct mcux_lpuart_data *data = dev->data;
 
 	LPUART_EnableInterrupts(get_base(dev), data->pm_saved_int);
+#else
+	ARG_UNUSED(dev);
+#endif
 	return 0;
 }
 
+#ifdef CONFIG_PM_DEVICE
 static int mcux_lpuart_pm_suspend(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
@@ -1804,6 +1811,7 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 	LPUART_DisableInterrupts(get_base(dev), data->pm_saved_int);
 	return 0;
 }
+#endif /* CONFIG_PM_DEVICE */
 
 static int mcux_lpuart_pm_action(const struct device *dev, enum pm_device_action action)
 {
@@ -1812,10 +1820,12 @@ static int mcux_lpuart_pm_action(const struct device *dev, enum pm_device_action
 	switch (action) {
 	case PM_DEVICE_ACTION_TURN_ON:
 		return mcux_lpuart_pm_turn_on(dev);
-	case PM_DEVICE_ACTION_SUSPEND:
-		return mcux_lpuart_pm_suspend(dev);
 	case PM_DEVICE_ACTION_RESUME:
 		return mcux_lpuart_pm_resume(dev);
+#ifdef CONFIG_PM_DEVICE
+	case PM_DEVICE_ACTION_SUSPEND:
+		return mcux_lpuart_pm_suspend(dev);
+#endif
 	case PM_DEVICE_ACTION_TURN_OFF:
 		return 0;
 	default:
