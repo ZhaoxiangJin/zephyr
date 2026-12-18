@@ -1500,7 +1500,8 @@ static int mcux_lpuart_configure_async(const struct device *dev)
 }
 #endif
 
-static int mcux_lpuart_configure_init(const struct device *dev, const struct uart_config *cfg)
+static int mcux_lpuart_configure_init(const struct device *dev, const struct uart_config *cfg,
+				      bool enable)
 {
 	const struct mcux_lpuart_config *config = dev->config;
 	struct mcux_lpuart_data *data = dev->data;
@@ -1542,6 +1543,7 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 		return ret;
 	}
 
+	uart_config.enableRx = enable;
 	ret = clock_control_on(config->clock_dev, config->clock_subsys);
 	if (ret) {
 		return ret;
@@ -1573,10 +1575,6 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 	}
 #endif
 
-	/* Now can enable tx */
-	get_base(dev)->CTRL |= LPUART_CTRL_TE(true);
-
-
 	if (config->loopback_en) {
 		/* Set the LPUART into loopback mode */
 		get_base(dev)->CTRL |= LPUART_CTRL_LOOPS_MASK;
@@ -1604,6 +1602,10 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 		get_base(dev)->STAT |= LPUART_STAT_RXINV(1);
 	}
 #endif
+
+	if (enable) {
+		LPUART_EnableTx(get_base(dev), true);
+	}
 
 	/* update internal uart_config */
 	data->uart_config = *cfg;
@@ -1652,7 +1654,7 @@ static int mcux_lpuart_configure(const struct device *dev,
 	/* Disable Transmitter and Receiver */
 	get_base(dev)->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
 
-	int ret = mcux_lpuart_configure_init(dev, cfg);
+	int ret = mcux_lpuart_configure_init(dev, cfg, true);
 	if (ret) {
 		return ret;
 	}
@@ -1771,7 +1773,7 @@ static int mcux_lpuart_pm_action(const struct device *dev, enum pm_device_action
 
 	switch (action) {
 	case PM_DEVICE_ACTION_TURN_ON:
-		ret = mcux_lpuart_configure_init(dev, &data->uart_config);
+		ret = mcux_lpuart_configure_init(dev, &data->uart_config, true);
 		if (ret != 0) {
 			return ret;
 		}
