@@ -1373,11 +1373,8 @@ static int mcux_lpuart_config_pinctrl(const struct device *dev, uint8_t flow_ctr
 }
 
 #if LPUART_HAS_MODEM
-static int mcux_lpuart_config_flowctrl(const struct device *dev, uint8_t flow_ctrl,
-				       lpuart_config_t *uart_config)
+static int mcux_lpuart_config_flowctrl(uint8_t flow_ctrl, lpuart_config_t *uart_config)
 {
-	int ret = 0;
-
 	switch (flow_ctrl) {
 	case UART_CFG_FLOW_CTRL_NONE:
 	case UART_CFG_FLOW_CTRL_RS485:
@@ -1391,20 +1388,13 @@ static int mcux_lpuart_config_flowctrl(const struct device *dev, uint8_t flow_ct
 		break;
 
 	default:
-		ret = -ENOTSUP;
-		break;
+		return -ENOTSUP;
 	}
 
-	if (ret == 0) {
-		/* Configure the pinctrl for flow control */
-		ret = mcux_lpuart_config_pinctrl(dev, flow_ctrl);
-	}
-
-	return ret;
+	return 0;
 }
 #else
-static int mcux_lpuart_config_flowctrl(const struct device *dev, uint8_t flow_ctrl,
-				       lpuart_config_t *uart_config)
+static int mcux_lpuart_config_flowctrl(uint8_t flow_ctrl, lpuart_config_t *uart_config)
 {
 	if (flow_ctrl != UART_CFG_FLOW_CTRL_NONE) {
 		return -ENOTSUP;
@@ -1414,10 +1404,12 @@ static int mcux_lpuart_config_flowctrl(const struct device *dev, uint8_t flow_ct
 }
 #endif /* LPUART_HAS_MODEM */
 
-static int mcux_lpuart_configure_basic(const struct device *dev, const struct uart_config *cfg,
-					lpuart_config_t *uart_config)
+static int mcux_lpuart_configure_basic(const struct uart_config *cfg,
+				      lpuart_config_t *uart_config)
 {
 	int ret;
+
+	LPUART_GetDefaultConfig(uart_config);
 
 	/* Translate UART API enum to LPUART enum from HAL */
 	switch (cfg->parity) {
@@ -1467,14 +1459,13 @@ static int mcux_lpuart_configure_basic(const struct device *dev, const struct ua
 		return -ENOTSUP;
 	}
 
-	ret = mcux_lpuart_config_flowctrl(dev, cfg->flow_ctrl, uart_config);
+	ret = mcux_lpuart_config_flowctrl(cfg->flow_ctrl, uart_config);
 	if (ret) {
 		return ret;
 	}
 
 	uart_config->baudRate_Bps = cfg->baudrate;
-	uart_config->enableRx = true;
-	/* Tx will be enabled manually after set tx-rts */
+	uart_config->enableRx = false;
 	uart_config->enableTx = false;
 
 	/* Count the idle character from the stop bit, so trailing 1 data bits of the
@@ -1512,12 +1503,13 @@ static void mcux_lpuart_configure_async(const struct device *dev)
 }
 #endif
 
-static int mcux_lpuart_configure_init(const struct device *dev, const struct uart_config *cfg,
-				      bool enable)
+static int mcux_lpuart_configure_init(const struct device *dev,
+				    const lpuart_config_t *uart_config, uint8_t flow_ctrl)
 {
 	const struct mcux_lpuart_config *config = dev->config;
+#if LPUART_ASYNC_ENABLE
 	struct mcux_lpuart_data *data = dev->data;
-	lpuart_config_t uart_config;
+#endif
 	uint32_t clock_freq;
 	int ret;
 
@@ -1548,14 +1540,6 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 		}
 	}
 
-	LPUART_GetDefaultConfig(&uart_config);
-
-	ret = mcux_lpuart_configure_basic(dev, cfg, &uart_config);
-	if (ret) {
-		return ret;
-	}
-
-	uart_config.enableRx = enable;
 	ret = clock_control_on(config->clock_dev, config->clock_subsys);
 	if (ret) {
 		return ret;
@@ -1568,7 +1552,7 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 		return -EINVAL;
 	}
 
-	status_t status = LPUART_Init(get_base(dev), &uart_config, clock_freq);
+	status_t status = LPUART_Init(get_base(dev), uart_config, clock_freq);
 
 	if (status != kStatus_Success) {
 		LOG_ERR("Unable to initialize LPUART (%d)", status);
@@ -1583,13 +1567,15 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 #endif
 
 #ifdef LPUART_HAS_MODEM
-	if (cfg->flow_ctrl == UART_CFG_FLOW_CTRL_RS485) {
+	if (flow_ctrl == UART_CFG_FLOW_CTRL_RS485) {
 		/* Set the LPUART into RS485 mode (tx driver enable using RTS) */
 		get_base(dev)->MODIR |= LPUART_MODIR_TXRTSE(true);
 		if (!config->rs485_de_active_low) {
 			get_base(dev)->MODIR |= LPUART_MODIR_TXRTSPOL(1);
 		}
 	}
+#else
+	ARG_UNUSED(flow_ctrl);
 #endif
 
 	if (config->loopback_en) {
@@ -1620,13 +1606,6 @@ static int mcux_lpuart_configure_init(const struct device *dev, const struct uar
 	}
 #endif
 
-	if (enable) {
-		LPUART_EnableTx(get_base(dev), true);
-	}
-
-	/* update internal uart_config */
-	data->uart_config = *cfg;
-
 	return 0;
 }
 
@@ -1644,6 +1623,10 @@ static int mcux_lpuart_configure(const struct device *dev,
 				 const struct uart_config *cfg)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct mcux_lpuart_data *data = dev->data;
+	lpuart_config_t uart_config;
+	int ret;
 
 	/* Wait for Transmission Complete Flag -- bounded. Under continuous
 	 * TX this flag may never set, and an unbounded wait parks the
@@ -1671,10 +1654,26 @@ static int mcux_lpuart_configure(const struct device *dev,
 	/* Disable Transmitter and Receiver */
 	get_base(dev)->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
 
-	int ret = mcux_lpuart_configure_init(dev, cfg, true);
-	if (ret) {
+	ret = mcux_lpuart_configure_basic(cfg, &uart_config);
+	if (ret != 0) {
 		return ret;
 	}
+
+	if (IS_ENABLED(LPUART_HAS_MODEM)) {
+		ret = mcux_lpuart_config_pinctrl(dev, cfg->flow_ctrl);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	uart_config.enableRx = true;
+	ret = mcux_lpuart_configure_init(dev, &uart_config, cfg->flow_ctrl);
+	if (ret != 0) {
+		return ret;
+	}
+
+	LPUART_EnableTx(get_base(dev), true);
+	data->uart_config = *cfg;
 
 	LPUART_EnableInterrupts(get_base(dev), int_mask);
 
@@ -1784,8 +1783,31 @@ static int mcux_lpuart_line_ctrl_get(const struct device *dev,
 static int mcux_lpuart_pm_turn_on(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
+	const struct uart_config *cfg = &data->uart_config;
+	lpuart_config_t uart_config;
+	int ret;
 
-	return mcux_lpuart_configure_init(dev, &data->uart_config, true);
+	ret = mcux_lpuart_configure_basic(cfg, &uart_config);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (IS_ENABLED(LPUART_HAS_MODEM)) {
+		ret = mcux_lpuart_config_pinctrl(dev, cfg->flow_ctrl);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	uart_config.enableRx = true;
+	ret = mcux_lpuart_configure_init(dev, &uart_config, cfg->flow_ctrl);
+	if (ret != 0) {
+		return ret;
+	}
+
+	LPUART_EnableTx(get_base(dev), true);
+
+	return 0;
 }
 
 static int mcux_lpuart_pm_resume(const struct device *dev)
