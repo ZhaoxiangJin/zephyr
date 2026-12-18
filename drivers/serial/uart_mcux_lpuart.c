@@ -72,6 +72,7 @@ struct mcux_lpuart_config {
 	uint32_t baud_rate;
 	uint8_t flow_ctrl;
 	uint8_t parity;
+	bool pm_device_constraints;
 	bool rs485_de_active_low;
 	bool loopback_en;
 	bool single_wire;
@@ -165,6 +166,40 @@ static inline LPUART_Type *get_base(const struct device *dev)
 	return (LPUART_Type *)DEVICE_MMIO_GET(dev);
 }
 
+static inline void mcux_lpuart_pm_constraints_get(const struct device *dev)
+{
+#ifdef CONFIG_PM
+	const struct mcux_lpuart_config *config = dev->config;
+
+	if (IS_ENABLED(CONFIG_PM_DEVICE) && IS_ENABLED(CONFIG_PM_POLICY_DEVICE_CONSTRAINTS) &&
+	    config->pm_device_constraints) {
+		pm_policy_device_power_lock_get(dev);
+	} else {
+		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+		pm_policy_state_lock_get(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+	}
+#else
+	ARG_UNUSED(dev);
+#endif
+}
+
+static inline void mcux_lpuart_pm_constraints_put(const struct device *dev)
+{
+#ifdef CONFIG_PM
+	const struct mcux_lpuart_config *config = dev->config;
+
+	if (IS_ENABLED(CONFIG_PM_DEVICE) && IS_ENABLED(CONFIG_PM_POLICY_DEVICE_CONSTRAINTS) &&
+	    config->pm_device_constraints) {
+		pm_policy_device_power_lock_put(dev);
+	} else {
+		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+		pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+	}
+#else
+	ARG_UNUSED(dev);
+#endif
+}
+
 #ifdef CONFIG_PM
 static void mcux_lpuart_pm_policy_state_lock_get(const struct device *dev)
 {
@@ -172,8 +207,7 @@ static void mcux_lpuart_pm_policy_state_lock_get(const struct device *dev)
 
 	if (!data->pm_state_lock_on) {
 		data->pm_state_lock_on = true;
-		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
-		pm_policy_state_lock_get(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+		mcux_lpuart_pm_constraints_get(dev);
 	}
 }
 
@@ -183,8 +217,7 @@ static void mcux_lpuart_pm_policy_state_lock_put(const struct device *dev)
 
 	if (data->pm_state_lock_on) {
 		data->pm_state_lock_on = false;
-		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
-		pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+		mcux_lpuart_pm_constraints_put(dev);
 	}
 }
 #endif /* CONFIG_PM */
@@ -2013,6 +2046,7 @@ static const struct mcux_lpuart_config mcux_lpuart_##n##_config = {     \
 	.baud_rate = DT_INST_PROP(n, current_speed),                          \
 	.flow_ctrl = FLOW_CONTROL(n),                                         \
 	.parity = DT_INST_ENUM_IDX(n, parity),                                \
+	.pm_device_constraints = DT_INST_NODE_HAS_PROP(n, zephyr_disabling_power_states), \
 	.rs485_de_active_low = DT_INST_PROP(n, nxp_rs485_de_active_low),      \
 	.loopback_en = DT_INST_PROP(n, nxp_loopback),                         \
 	.single_wire = DT_INST_PROP(n, single_wire),	                      \
