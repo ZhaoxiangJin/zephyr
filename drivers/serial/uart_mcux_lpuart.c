@@ -1940,8 +1940,29 @@ static int mcux_lpuart_line_ctrl_get(const struct device *dev,
 #endif /* LPUART_HAS_MCR */
 #endif /* CONFIG_UART_LINE_CTRL */
 
+#ifdef CONFIG_PM_DEVICE
+static int mcux_lpuart_pm_set_clock(const struct device *dev, bool enable)
+{
+	const struct mcux_lpuart_config *config = dev->config;
+
+	/* Only MCXA has a dedicated gate managed by this driver. */
+	if (!IS_ENABLED(CONFIG_SOC_FAMILY_MCXA)) {
+		return 0;
+	}
+
+	if (enable) {
+		return clock_control_on(config->clock_dev, config->clock_subsys);
+	}
+
+	return clock_control_off(config->clock_dev, config->clock_subsys);
+}
+#endif /* CONFIG_PM_DEVICE */
+
 static int mcux_lpuart_pm_turn_on(const struct device *dev)
 {
+#ifdef CONFIG_PM_DEVICE
+	const struct mcux_lpuart_config *config = dev->config;
+#endif
 	struct mcux_lpuart_data *data = dev->data;
 	lpuart_config_t uart_config;
 	int ret = mcux_lpuart_configure_basic(&data->uart_config, &uart_config);
@@ -1950,6 +1971,18 @@ static int mcux_lpuart_pm_turn_on(const struct device *dev)
 		ret = mcux_lpuart_configure_init(dev, &uart_config, data->uart_config.flow_ctrl);
 	}
 
+#ifdef CONFIG_PM_DEVICE
+	if (device_is_ready(config->clock_dev)) {
+		int clock_ret = mcux_lpuart_pm_set_clock(dev, false);
+
+		if (clock_ret != 0) {
+			LOG_ERR("Unable to stop LPUART clock (%d)", clock_ret);
+			if (ret == 0) {
+				ret = clock_ret;
+			}
+		}
+	}
+#endif /* CONFIG_PM_DEVICE */
 	return ret;
 }
 
@@ -1958,6 +1991,12 @@ static int mcux_lpuart_pm_resume(const struct device *dev)
 	struct mcux_lpuart_data *data = dev->data;
 	uint32_t enable_mask = LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
 	int ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
+
+#ifdef CONFIG_PM_DEVICE
+	if (ret == 0) {
+		ret = mcux_lpuart_pm_set_clock(dev, true);
+	}
+#endif
 
 	if (ret != 0) {
 		return ret;
@@ -1987,6 +2026,8 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 				    kLPUART_TxDataRegEmptyInterruptEnable;
 	unsigned int key = irq_lock();
 	uint32_t interrupts = LPUART_GetEnabledInterrupts(base);
+	bool was_active = data->pm_active;
+	int ret;
 
 	if ((interrupts & active_irqs) != 0U || (base->STAT & LPUART_STAT_TC_MASK) == 0U) {
 		irq_unlock(key);
@@ -1999,13 +2040,25 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 	}
 #endif
 
-	data->pm_saved_int = interrupts;
 	LPUART_DisableInterrupts(base, interrupts);
 
 	data->pm_saved_enable = base->CTRL & (LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
 	base->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
+	/* A pending IRQ must see the UART as inactive before the clock is stopped. */
 	data->pm_active = false;
 	irq_unlock(key);
+
+	ret = mcux_lpuart_pm_set_clock(dev, false);
+	if (ret != 0) {
+		key = irq_lock();
+		base->CTRL |= data->pm_saved_enable;
+		data->pm_active = was_active;
+		LPUART_EnableInterrupts(base, interrupts);
+		irq_unlock(key);
+		return ret;
+	}
+
+	data->pm_saved_int = interrupts;
 	return 0;
 }
 #endif /* CONFIG_PM_DEVICE */
