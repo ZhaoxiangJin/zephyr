@@ -1794,8 +1794,10 @@ static int mcux_lpuart_pm_resume(const struct device *dev)
 {
 #ifdef CONFIG_PM_DEVICE
 	struct mcux_lpuart_data *data = dev->data;
+	unsigned int key = irq_lock();
 
 	LPUART_EnableInterrupts(get_base(dev), data->pm_saved_int);
+	irq_unlock(key);
 #else
 	ARG_UNUSED(dev);
 #endif
@@ -1806,9 +1808,11 @@ static int mcux_lpuart_pm_resume(const struct device *dev)
 static int mcux_lpuart_pm_suspend(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
+	unsigned int key = irq_lock();
 
 	data->pm_saved_int = LPUART_GetEnabledInterrupts(get_base(dev));
 	LPUART_DisableInterrupts(get_base(dev), data->pm_saved_int);
+	irq_unlock(key);
 	return 0;
 }
 #endif /* CONFIG_PM_DEVICE */
