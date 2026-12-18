@@ -1781,34 +1781,46 @@ static int mcux_lpuart_line_ctrl_get(const struct device *dev,
 #endif /* LPUART_HAS_MCR */
 #endif /* CONFIG_UART_LINE_CTRL */
 
+static int mcux_lpuart_pm_turn_on(const struct device *dev)
+{
+	struct mcux_lpuart_data *data = dev->data;
+
+	return mcux_lpuart_configure_init(dev, &data->uart_config, true);
+}
+
+static int mcux_lpuart_pm_resume(const struct device *dev)
+{
+	struct mcux_lpuart_data *data = dev->data;
+
+	LPUART_EnableInterrupts(get_base(dev), data->pm_saved_int);
+	return 0;
+}
+
+static int mcux_lpuart_pm_suspend(const struct device *dev)
+{
+	struct mcux_lpuart_data *data = dev->data;
+
+	data->pm_saved_int = LPUART_GetEnabledInterrupts(get_base(dev));
+	LPUART_DisableInterrupts(get_base(dev), data->pm_saved_int);
+	return 0;
+}
+
 static int mcux_lpuart_pm_action(const struct device *dev, enum pm_device_action action)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	struct mcux_lpuart_data *data = dev->data;
-	int ret;
-
 	switch (action) {
 	case PM_DEVICE_ACTION_TURN_ON:
-		ret = mcux_lpuart_configure_init(dev, &data->uart_config, true);
-		if (ret != 0) {
-			return ret;
-		}
-		break;
+		return mcux_lpuart_pm_turn_on(dev);
 	case PM_DEVICE_ACTION_SUSPEND:
-		data->pm_saved_int = LPUART_GetEnabledInterrupts(get_base(dev));
-		LPUART_DisableInterrupts(get_base(dev), data->pm_saved_int);
-		break;
+		return mcux_lpuart_pm_suspend(dev);
 	case PM_DEVICE_ACTION_RESUME:
-		LPUART_EnableInterrupts(get_base(dev), data->pm_saved_int);
-		break;
+		return mcux_lpuart_pm_resume(dev);
 	case PM_DEVICE_ACTION_TURN_OFF:
-		break;
+		return 0;
 	default:
 		return -ENOTSUP;
 	}
-
-	return 0;
 }
 
 static int mcux_lpuart_init(const struct device *dev)
