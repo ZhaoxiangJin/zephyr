@@ -133,20 +133,26 @@ static int nxp_lp_flexcomm_select_periph(const struct device *dev)
 	return 0;
 }
 
-static int nxp_lp_flexcomm_pm_action(const struct device *dev, enum pm_device_action action)
+static int nxp_lp_flexcomm_power_up(const struct device *dev)
 {
 	const struct nxp_lp_flexcomm_config *config = dev->config;
 	int ret;
 
+	if (config->reset.dev != NULL) {
+		ret = reset_line_deassert_dt(&config->reset);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	return nxp_lp_flexcomm_select_periph(dev);
+}
+
+static int nxp_lp_flexcomm_pm_action(const struct device *dev, enum pm_device_action action)
+{
 	switch (action) {
 	case PM_DEVICE_ACTION_TURN_ON:
-		if (config->reset.dev != NULL) {
-			ret = reset_line_deassert_dt(&config->reset);
-			if (ret != 0) {
-				return ret;
-			}
-		}
-		return nxp_lp_flexcomm_select_periph(dev);
+		return nxp_lp_flexcomm_power_up(dev);
 	case PM_DEVICE_ACTION_TURN_OFF:
 	case PM_DEVICE_ACTION_SUSPEND:
 	case PM_DEVICE_ACTION_RESUME:
@@ -171,6 +177,13 @@ static int nxp_lp_flexcomm_init(const struct device *dev)
 
 	DEVICE_MMIO_NAMED_MAP(dev, reg_base, K_MEM_CACHE_NONE | K_MEM_DIRECT_MAP);
 
+	/* The SoC domain is physically powered at boot even if runtime PM owns it. */
+	if (!pm_device_is_powered(dev)) {
+		ret = nxp_lp_flexcomm_power_up(dev);
+		if (ret != 0) {
+			return ret;
+		}
+	}
 	ret = pm_device_driver_init(dev, nxp_lp_flexcomm_pm_action);
 	if (ret != 0) {
 		return ret;
