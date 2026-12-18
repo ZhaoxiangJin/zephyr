@@ -929,6 +929,10 @@ static void dma_callback(const struct device *dma_dev, void *callback_arg, uint3
 	struct mcux_lpuart_data *data = (struct mcux_lpuart_data *)dev->data;
 	int ret;
 
+	if (!mcux_lpuart_pm_active(dev)) {
+		return;
+	}
+
 	LOG_DBG("DMA call back on channel %d", channel);
 	struct dma_status status;
 	const int get_status_result = dma_get_status(dma_dev, channel, &status);
@@ -982,7 +986,13 @@ static void dma_callback(const struct device *dma_dev, void *callback_arg, uint3
 			(uint32_t)rx_dma_params->buf,
 			(uint32_t)data->async.next_rx_buffer);
 		async_evt_rx_rdy(dev);
+		if (!mcux_lpuart_pm_active(dev)) {
+			return;
+		}
 		async_evt_rx_buf_release(dev);
+		if (!mcux_lpuart_pm_active(dev)) {
+			return;
+		}
 
 		/* Remember the buf so it can be released after it is done. */
 		rx_dma_params->buf = data->async.next_rx_buffer;
@@ -1350,7 +1360,7 @@ static inline void mcux_lpuart_irq_driven_isr(const struct device *dev,
 		data->callback(dev, data->cb_data);
 	}
 
-	if (status & kLPUART_RxOverrunFlag) {
+	if ((status & kLPUART_RxOverrunFlag) != 0U && mcux_lpuart_pm_active(dev)) {
 		LPUART_ClearStatusFlags(get_base(dev), kLPUART_RxOverrunFlag);
 	}
 }
@@ -1373,6 +1383,10 @@ static inline void mcux_lpuart_async_isr(const struct device *dev,
 					 kLPUART_TransmissionCompleteInterruptEnable);
 		data->async.tx_dma_params.wait_tx_complete = false;
 		async_evt_tx_done((struct device *)dev);
+		/* The completion callback may release the final runtime reference. */
+		if (!mcux_lpuart_pm_active(dev)) {
+			return;
+		}
 	}
 
 	/*
@@ -1427,7 +1441,9 @@ static inline void mcux_lpuart_async_isr(const struct device *dev,
 			k_timer_start(&data->async.rx_dma_params.timeout_timer,
 				      K_USEC(data->async.rx_dma_params.timeout_us), K_NO_WAIT);
 		}
-		LPUART_ClearStatusFlags(get_base(dev), kLPUART_IdleLineFlag);
+		if (mcux_lpuart_pm_active(dev)) {
+			LPUART_ClearStatusFlags(get_base(dev), kLPUART_IdleLineFlag);
+		}
 	}
 }
 #endif
@@ -1438,6 +1454,9 @@ static void mcux_lpuart_isr(const struct device *dev)
 
 	struct mcux_lpuart_data *data = dev->data;
 
+	if (!mcux_lpuart_pm_active(dev)) {
+		return;
+	}
 	const uint32_t status = LPUART_GetStatusFlags(get_base(dev));
 
 #if LPUART_ASYNC_ENABLE || defined(CONFIG_UART_INTERRUPT_DRIVEN)
