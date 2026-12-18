@@ -126,6 +126,9 @@ struct mcux_lpuart_async_data {
 	 * or the LPUART is reinitialized.
 	 */
 	uint32_t rx_errors;
+#ifdef CONFIG_PM_DEVICE
+	bool rx_active;
+#endif
 };
 #endif
 
@@ -747,6 +750,11 @@ static int mcux_lpuart_rx_disable(const struct device *dev)
 	if (ret != 0) {
 		LOG_ERR("Error stopping rx DMA. Reason: %x", ret);
 	}
+#ifdef CONFIG_PM_DEVICE
+	if (ret == 0) {
+		data->async.rx_active = false;
+	}
+#endif
 	LOG_DBG("RX: Disabled");
 	struct uart_event disabled_event = {
 		.type = UART_RX_DISABLED
@@ -1139,6 +1147,9 @@ static int mcux_lpuart_rx_enable(const struct device *dev, uint8_t *buf, const s
 		return ret;
 	}
 
+#ifdef CONFIG_PM_DEVICE
+	data->async.rx_active = true;
+#endif
 	LPUART_EnableInterrupts(lpuart, kLPUART_IdleLineInterruptEnable |
 				       kLPUART_RxOverrunInterruptEnable |
 				       kLPUART_NoiseErrorInterruptEnable |
@@ -1818,6 +1829,13 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 		irq_unlock(key);
 		return -EBUSY;
 	}
+#if LPUART_ASYNC_ENABLE
+	if (data->async.rx_active || data->async.tx_dma_params.buf != NULL) {
+		irq_unlock(key);
+		return -EBUSY;
+	}
+#endif
+
 	data->pm_saved_int = interrupts;
 	LPUART_DisableInterrupts(base, interrupts);
 	irq_unlock(key);
