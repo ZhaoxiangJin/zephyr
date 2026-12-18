@@ -1808,10 +1808,18 @@ static int mcux_lpuart_pm_resume(const struct device *dev)
 static int mcux_lpuart_pm_suspend(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
+	LPUART_Type *base = get_base(dev);
+	const uint32_t active_irqs = kLPUART_RxDataRegFullInterruptEnable |
+				    kLPUART_TxDataRegEmptyInterruptEnable;
 	unsigned int key = irq_lock();
+	uint32_t interrupts = LPUART_GetEnabledInterrupts(base);
 
-	data->pm_saved_int = LPUART_GetEnabledInterrupts(get_base(dev));
-	LPUART_DisableInterrupts(get_base(dev), data->pm_saved_int);
+	if ((interrupts & active_irqs) != 0U || (base->STAT & LPUART_STAT_TC_MASK) == 0U) {
+		irq_unlock(key);
+		return -EBUSY;
+	}
+	data->pm_saved_int = interrupts;
+	LPUART_DisableInterrupts(base, interrupts);
 	irq_unlock(key);
 	return 0;
 }
