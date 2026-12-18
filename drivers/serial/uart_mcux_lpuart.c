@@ -1806,44 +1806,36 @@ static int mcux_lpuart_line_ctrl_get(const struct device *dev,
 static int mcux_lpuart_pm_turn_on(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
-	const struct uart_config *cfg = &data->uart_config;
 	lpuart_config_t uart_config;
-	int ret;
+	int ret = mcux_lpuart_configure_basic(&data->uart_config, &uart_config);
 
-	ret = mcux_lpuart_configure_basic(cfg, &uart_config);
-	if (ret != 0) {
-		return ret;
+	if (ret == 0) {
+		ret = mcux_lpuart_configure_init(dev, &uart_config, data->uart_config.flow_ctrl);
 	}
 
-	if (IS_ENABLED(LPUART_HAS_MODEM)) {
-		ret = mcux_lpuart_config_pinctrl(dev, cfg->flow_ctrl);
-		if (ret != 0) {
-			return ret;
-		}
-	}
-
-	uart_config.enableRx = true;
-	ret = mcux_lpuart_configure_init(dev, &uart_config, cfg->flow_ctrl);
-	if (ret != 0) {
-		return ret;
-	}
-
-	LPUART_EnableTx(get_base(dev), true);
-
-	return 0;
+	return ret;
 }
 
 static int mcux_lpuart_pm_resume(const struct device *dev)
 {
-#ifdef CONFIG_PM_DEVICE
 	struct mcux_lpuart_data *data = dev->data;
-	unsigned int key = irq_lock();
+	uint32_t enable_mask = LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
+	int ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
 
-	get_base(dev)->CTRL |= data->pm_saved_enable;
+	if (ret != 0) {
+		return ret;
+	}
+
+#ifdef CONFIG_PM_DEVICE
+	enable_mask = data->pm_saved_enable;
+
+	unsigned int key = irq_lock();
+#endif
+
+	get_base(dev)->CTRL |= enable_mask;
+#ifdef CONFIG_PM_DEVICE
 	LPUART_EnableInterrupts(get_base(dev), data->pm_saved_int);
 	irq_unlock(key);
-#else
-	ARG_UNUSED(dev);
 #endif
 	return 0;
 }
@@ -1921,11 +1913,6 @@ static int mcux_lpuart_init(const struct device *dev)
 #endif
 
 	err = pm_device_driver_init(dev, mcux_lpuart_pm_action);
-	if (err < 0) {
-		return err;
-	}
-
-	err = mcux_lpuart_config_pinctrl(dev, config->flow_ctrl);
 	if (err < 0) {
 		return err;
 	}
