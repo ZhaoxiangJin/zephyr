@@ -155,6 +155,7 @@ struct mcux_lpuart_data {
 	 * may lose all state if its power domain is collapsed in low power).
 	 */
 	uint32_t pm_saved_int;
+	uint32_t pm_saved_enable;
 #endif
 #if LPUART_ASYNC_ENABLE
 	struct mcux_lpuart_async_data async;
@@ -1807,6 +1808,7 @@ static int mcux_lpuart_pm_resume(const struct device *dev)
 	struct mcux_lpuart_data *data = dev->data;
 	unsigned int key = irq_lock();
 
+	get_base(dev)->CTRL |= data->pm_saved_enable;
 	LPUART_EnableInterrupts(get_base(dev), data->pm_saved_int);
 	irq_unlock(key);
 #else
@@ -1838,6 +1840,9 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 
 	data->pm_saved_int = interrupts;
 	LPUART_DisableInterrupts(base, interrupts);
+
+	data->pm_saved_enable = base->CTRL & (LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
+	base->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
 	irq_unlock(key);
 	return 0;
 }
