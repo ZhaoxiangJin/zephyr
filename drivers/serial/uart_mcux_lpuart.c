@@ -2156,8 +2156,12 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 		return ret;
 	}
 
-	data->pm_saved_int = interrupts;
+	data->pm_saved_int = interrupts & ~kLPUART_TransmissionCompleteInterruptEnable;
 	data->pm_restore_lines = true;
+#if defined(CONFIG_PM) && defined(CONFIG_UART_MCUX_LPUART_ISR_SUPPORT)
+	data->tx_drain_pending = false;
+	mcux_lpuart_pm_policy_state_lock_put(dev);
+#endif
 	return 0;
 }
 #endif /* CONFIG_PM_DEVICE */
