@@ -156,6 +156,13 @@ struct mcux_lpuart_data {
 	 */
 	uint32_t pm_saved_int;
 	uint32_t pm_saved_enable;
+#if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MODEM)
+	uint32_t pm_saved_rts;
+#endif
+#if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MCR)
+	uint32_t pm_saved_dtr;
+#endif
+	bool pm_restore_lines;
 	bool pm_active;
 #endif
 #if LPUART_ASYNC_ENABLE
@@ -1972,6 +1979,19 @@ static int mcux_lpuart_pm_turn_on(const struct device *dev)
 	}
 
 #ifdef CONFIG_PM_DEVICE
+	if (ret == 0 && data->pm_restore_lines) {
+#if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MODEM)
+		LPUART_Type *base = get_base(dev);
+		const uint32_t rts_mask = LPUART_MODIR_RXRTSE_MASK | LPUART_MODIR_TXRTSE_MASK |
+					  LPUART_MODIR_TXRTSPOL_MASK;
+
+		base->MODIR = (base->MODIR & ~rts_mask) | data->pm_saved_rts;
+#endif
+#if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MCR)
+		get_base(dev)->MCR = (get_base(dev)->MCR & ~LPUART_MCR_DTR_MASK) |
+				    data->pm_saved_dtr;
+#endif
+	}
 	if (device_is_ready(config->clock_dev)) {
 		int clock_ret = mcux_lpuart_pm_set_clock(dev, false);
 
@@ -2040,6 +2060,13 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 	}
 #endif
 
+#if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MODEM)
+	data->pm_saved_rts = base->MODIR & (LPUART_MODIR_RXRTSE_MASK | LPUART_MODIR_TXRTSE_MASK |
+					   LPUART_MODIR_TXRTSPOL_MASK);
+#endif
+#if defined(CONFIG_UART_LINE_CTRL) && defined(LPUART_HAS_MCR)
+	data->pm_saved_dtr = base->MCR & LPUART_MCR_DTR_MASK;
+#endif
 	LPUART_DisableInterrupts(base, interrupts);
 
 	data->pm_saved_enable = base->CTRL & (LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
@@ -2059,6 +2086,7 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 	}
 
 	data->pm_saved_int = interrupts;
+	data->pm_restore_lines = true;
 	return 0;
 }
 #endif /* CONFIG_PM_DEVICE */
